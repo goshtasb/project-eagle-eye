@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Project Eagle Eye</title>
+  <meta name="description" content="Real-time WiFi CSI human sensing: 3-D pose, localisation and vital signs." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 40 24" class="logo" aria-hidden="true">
+        <path d="M2 12 C 10 1, 30 1, 38 12 C 30 23, 10 23, 2 12 Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="20" cy="12" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="20" cy="12" r="1.8" fill="currentColor"/>
+      </svg>
+      <div>
+        <div class="title">PROJECT EAGLE EYE</div>
+        <div class="subtitle" id="subtitle">WiFi CSI human sensing</div>
+      </div>
+    </div>
+    <div class="status">
+      <span class="pill" id="statusPill"><i></i><span id="statusText">CONNECTING</span></span>
+      <span class="chip" id="modeChip">—</span>
+    </div>
+    <div class="metrics mono">
+      <span><b id="mTracks">0</b> tracked</span>
+      <span><b id="mFps">0</b> fps</span>
+      <span><b id="mProc">0</b> ms</span>
+      <span id="mClock">00:00</span>
+    </div>
+  </header>
+
+  <aside class="col left">
+    <section class="panel">
+      <h2>Floor map <small>top-down · back-projection</small></h2>
+      <canvas id="minimap"></canvas>
+    </section>
+    <section class="panel">
+      <h2>Raw CSI <small id="csiLink">amplitude · subcarriers × time</small></h2>
+      <canvas id="waterfall"></canvas>
+    </section>
+  </aside>
+
+  <aside class="col right">
+    <section class="panel vitals">
+      <h2>Vital signs <small>phase-based · per track</small></h2>
+      <div id="vitalCards"><div class="empty">Waiting for people to enter the room…</div></div>
+    </section>
+  </aside>
+
+  <nav class="dock panel">
+    <div class="group">
+      <button id="btnRun" class="btn primary" title="Start / stop sensing">■ Stop</button>
+      <button id="btnReset" class="btn" title="Reset scene and recalibrate the empty room">⟲ Reset</button>
+    </div>
+    <div class="group sim-only">
+      <label>People</label>
+      <div class="seg" id="segPeople">
+        <button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button>
+      </div>
+    </div>
+    <div class="group sim-only">
+      <label for="speed">Speed <span class="mono" id="speedVal">1.0×</span></label>
+      <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1" />
+    </div>
+    <div class="group sim-only">
+      <button id="btnGhost" class="btn toggle" title="Spawn a false-positive reflector that looks like a still person">◌ Extra figure</button>
+    </div>
+    <div class="group">
+      <button id="btnTruth" class="btn toggle" title="Overlay simulator ground truth">◎ Truth</button>
+      <button id="btnHeat" class="btn toggle on" title="Show back-projection heat map">▦ Heat</button>
+    </div>
+    <div class="group">
+      <div class="seg" id="segView">
+        <button data-v="persp" class="on">3D</button><button data-v="iso">ISO</button><button data-v="top">TOP</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="legend mono">
+    <span><i class="sw node"></i>radio node</span>
+    <span><i class="sw link"></i>CSI link</span>
+    <span><i class="sw heat"></i>reflection energy</span>
+  </div>
+
+  <div id="fatal" class="fatal" hidden></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
