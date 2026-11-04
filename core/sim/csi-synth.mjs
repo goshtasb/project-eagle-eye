@@ -8,6 +8,9 @@
 //
 //  • static paths: the line-of-sight path, first-order reflections off the exterior
 //    walls, floor and ceiling (image method), and furniture scatterers;
+//  • shadowing: a body standing in the direct path's first Fresnel zone attenuates the
+//    line-of-sight component (up to ~8 dB) — the dominant effect for narrowband
+//    link sensing in real rooms;
 //  • dynamic paths: single-bounce echoes off each body part of each virtual person
 //    (bistatic radar equation, amplitude ∝ σ / (d_tx · d_rx)). The chest scatterer moves
 //    with breathing (~4.5 mm) and heartbeat (~0.35 mm), which shows up as a tiny phase
@@ -19,13 +22,39 @@
 // A real-hardware source only has to emit the same packet shape — see
 // server/sources/udp-csi-source.mjs.
 
-import { C, LINKS, RADIO, SENSING, subcarrierFreqs } from '../config.mjs';
-import { APARTMENT, FURNITURE } from '../floorplan.mjs';
+import { C, CALIBRATION_PACKETS, LINKS, RADIO, subcarrierFreqs } from '../config.mjs';
+import { APARTMENT, FURNITURE, ROOMS } from '../floorplan.mjs';
+import { SITE } from '../site.mjs';
 import { dist3, gauss, mulberry32 } from '../dsp.mjs';
 import { GhostReflector, VirtualPerson } from './people.mjs';
 
 const K_STATIC = 0.35;  // bistatic scattering scale for furniture
 const K_BODY = 0.5;     // bistatic scattering scale for body parts
+const SHADOW_DEPTH = 0.6;  // max fractional LOS amplitude loss when a torso blocks it
+const BODY_RADIUS = 0.25;  // m, torso half-width used for blockage
+
+// Line-of-sight attenuation from bodies near the tx→rx segment (knife-edge-like
+// Gaussian in the lateral distance, widened by the first Fresnel-zone radius).
+function losShadow(link, chests, lambda) {
+  const [ax, ay] = link.tx, [bx, by] = link.rx, dx = bx - ax, dy = by - ay, d0 = Math.hypot(dx, dy);
+  let gain = 1;
+  for (const c of chests) {
+    const t = ((c[0] - ax) * dx + (c[1] - ay) * dy) / (d0 * d0);
+    if (t <= 0 || t >= 1) continue;
+    const r = Math.abs((c[0] - ax) * dy - (c[1] - ay) * dx) / d0;
+    const fresnel = Math.sqrt((lambda * t * (1 - t) * d0 * d0) / d0);
+    gain *= 1 - SHADOW_DEPTH * Math.exp(-((r / (BODY_RADIUS + fresnel)) ** 2));
+  }
+  return gain;
+}
+
+// Where the simulated false-positive reflector sits: from the site, else the centre of
+// the largest room.
+function ghostPos() {
+  if (SITE.ghost?.pos) return SITE.ghost.pos;
+  const r = [...ROOMS].sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))[0];
+  return [(r.x0 + r.x1) / 2 + 0.4, (r.y0 + r.y1) / 2 + 0.3];
+}
 
 // Add one path (amplitude a, length d) into H using a phase-rotation recurrence.
 function addPath(re, im, freqs, a, d) {
@@ -46,18 +75,19 @@ function addScatterer(re, im, freqs, link, p, sigma, k) {
 
 function staticChannel(link, freqs) {
   const re = new Float64Array(freqs.length), im = new Float64Array(freqs.length);
+  const losRe = new Float64Array(freqs.length), losIm = new Float64Array(freqs.length);
   const { width: W, depth: D, wallHeight: Hc } = APARTMENT;
-  addPath(re, im, freqs, 1 / dist3(link.tx, link.rx), dist3(link.tx, link.rx));
+  addPath(losRe, losIm, freqs, 1 / dist3(link.tx, link.rx), dist3(link.tx, link.rx)); // kept apart: shadowable
   const [x, y, z] = link.tx;
   const images = [[[-x, y, z], 0.35], [[2 * W - x, y, z], 0.35], [[x, -y, z], 0.35],
     [[x, 2 * D - y, z], 0.35], [[x, y, -z], 0.3], [[x, y, 2 * Hc - z], 0.2]];
   for (const [img, gamma] of images) { const d = dist3(img, link.rx); addPath(re, im, freqs, gamma / d, d); }
   for (const f of FURNITURE) addScatterer(re, im, freqs, link, [f.c[0], f.c[1], f.s[2] * 0.7], f.rcs, K_STATIC);
-  return { re, im };
+  return { re, im, losRe, losIm };
 }
 
 export class SimulationSource {
-  constructor({ seed = 7, people = 2, speed = 1, ghost = false, calibrationPackets = SENSING.calibrationPackets } = {}) {
+  constructor({ seed = 7, people = 2, speed = 1, ghost = false, calibrationPackets = CALIBRATION_PACKETS } = {}) {
     this.freqs = subcarrierFreqs();
     this.static = LINKS.map((l) => staticChannel(l, this.freqs));
     this.opts = { seed, people, speed, ghost, calibrationPackets };
@@ -69,12 +99,12 @@ export class SimulationSource {
     this.rand = mulberry32(this.opts.seed++);
     this.t = 0; this.packet = 0; this.nextId = 1;
     this.persons = []; this.takenSeats = new Set();
-    this.ghost = this.opts.ghost ? new GhostReflector() : null;
+    this.ghost = this.opts.ghost ? new GhostReflector(ghostPos()) : null;
   }
 
   setPeople(n) { this.opts.people = Math.max(0, Math.min(3, n | 0)); }
   setSpeed(s) { this.opts.speed = Math.max(0.1, Math.min(3, +s || 1)); }
-  setGhost(on) { this.opts.ghost = !!on; this.ghost = on ? (this.ghost ?? new GhostReflector()) : null; }
+  setGhost(on) { this.opts.ghost = !!on; this.ghost = on ? (this.ghost ?? new GhostReflector(ghostPos())) : null; }
   get calibrating() { return this.packet < this.opts.calibrationPackets; }
 
   syncPopulation() {
@@ -97,8 +127,11 @@ export class SimulationSource {
     const ghost = this.calibrating ? null : this.ghost;
     const movers = [...this.persons.map((p) => p.scatterers()), ...(ghost ? [ghost.scatterers()] : [])];
 
+    const chests = this.persons.map((p) => p.scatterers()[0][0]);
+    const lambda = C / RADIO.fc;
     const links = LINKS.map((link, li) => {
-      const re = Float64Array.from(this.static[li].re), im = Float64Array.from(this.static[li].im);
+      const st = this.static[li], g = losShadow(link, chests, lambda);
+      const re = st.re.map((v, k) => v + g * st.losRe[k]), im = st.im.map((v, k) => v + g * st.losIm[k]);
       for (const parts of movers) for (const [pt, sigma] of parts) addScatterer(re, im, this.freqs, link, pt, sigma, K_BODY);
       // Impairments: common phase (CFO) + linear phase slope (STO) + AWGN.
       const phi0 = this.rand() * 2 * Math.PI, slope = (this.rand() - 0.5) * 0.1;

@@ -2,7 +2,7 @@
 // and heading, raw detections, and (optionally) simulator ground truth.
 
 import { APARTMENT, FURNITURE, ROOMS, wallSegments } from '../core/floorplan.mjs';
-import { NODES } from '../core/config.mjs';
+import { LINKS, NODES } from '../core/config.mjs';
 import { heatColor, trackColor } from './gfx.js';
 
 const { width: W, depth: D } = APARTMENT;
@@ -52,9 +52,19 @@ export class Minimap {
     g.font = '600 9px "JetBrains Mono", monospace'; g.fillStyle = 'rgba(120,170,210,.6)';
     for (const r of ROOMS) g.fillText(r.label, this.X(r.x0) + 6, this.Y(r.y0) + 13);
 
+    // Link lines: brighter / pinker the more a link is disturbed (link mode only).
+    LINKS.forEach((l, i) => {
+      const e = Math.min(1, (frame?.links?.[i]?.evidence ?? 0) / 2);
+      g.strokeStyle = e > 0.05 ? `rgba(255,59,212,${0.25 + 0.7 * e})` : 'rgba(0,229,255,.18)';
+      g.lineWidth = 1 + 3 * e;
+      g.beginPath(); g.moveTo(this.X(l.tx[0]), this.Y(l.tx[1])); g.lineTo(this.X(l.rx[0]), this.Y(l.rx[1])); g.stroke();
+    });
+    g.lineWidth = 1;
     for (const n of NODES) {
       g.fillStyle = '#ffb547'; g.shadowColor = '#ffb547'; g.shadowBlur = 8;
       g.beginPath(); g.arc(this.X(n.pos[0]), this.Y(n.pos[1]), 3.5, 0, Math.PI * 2); g.fill();
+      g.shadowBlur = 0; g.fillStyle = '#ffcf85'; g.font = '600 9px "JetBrains Mono", monospace';
+      g.fillText(n.id, this.X(n.pos[0]) + 5, this.Y(n.pos[1]) - 5);
     }
     g.shadowBlur = 0;
 
@@ -71,6 +81,7 @@ export class Minimap {
 
     const live = new Set();
     for (const t of frame?.tracks ?? []) {
+      if (!t.pos) continue; // link mode: presence without a position
       live.add(t.id);
       const col = trackColor(t.id), x = this.X(t.pos[0]), y = this.Y(t.pos[1]);
       const tr = this.trails.get(t.id) ?? []; tr.push([x, y]); if (tr.length > 60) tr.shift(); this.trails.set(t.id, tr);

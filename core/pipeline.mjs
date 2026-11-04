@@ -48,7 +48,7 @@ export class SensingPipeline {
     const csi = { link: packet.links[0].id, amp: Array.from(packet.links[0].re, (r, k) =>
       Math.round(Math.hypot(r, packet.links[0].im[k]) * 1e4) / 1e4) };
     const base = { t: packet.t, csi, truth: packet.truth ?? null,
-      meta: { links: LINKS.length, subcarriers: RADIO.nSub, rate: RADIO.packetRate, bandwidthMHz: RADIO.bandwidth / 1e6 } };
+      meta: { mode: 'imaging', links: LINKS.length, subcarriers: RADIO.nSub, rate: RADIO.packetRate, bandwidthMHz: RADIO.bandwidth / 1e6 } };
 
     if (!this.calibrated) {
       this.background.add(packet);

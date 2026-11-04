@@ -1,15 +1,28 @@
 {
   "name": "project-eagle-eye",
   "version": "0.1.0",
-  "description": "Real-time WiFi CSI human sensing prototype: simulated CSI → localisation, 3-D pose and vital signs, rendered in a Three.js dashboard.",
+  "description": "WiFi CSI human sensing: an honest simulation demo plus a real ESP32 path (presence, motion, breathing) with a Three.js dashboard.",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/server.mjs",
-    "start:ghost": "node server/server.mjs --people=2 --ghost=true",
-    "start:udp": "node server/server.mjs --source=udp",
-    "test": "node --test test/*.test.mjs"
+    "demo": "node server/server.mjs --ghost=true",
+    "preview": "node server/server.mjs --source=sim",
+    "live": "node server/server.mjs --source=serial",
+    "live:udp": "node server/server.mjs --source=udp",
+    "check-site": "node tools/check-site.mjs",
+    "test": "node --test test/*.test.mjs && python3 -m unittest tools/test_serial_bridge.py"
   },
-  "keywords": ["wifi", "csi", "sensing", "densepose", "vital-signs", "threejs", "esp32"]
+  "keywords": [
+    "wifi",
+    "csi",
+    "sensing",
+    "densepose",
+    "vital-signs",
+    "threejs",
+    "esp32"
+  ]
 }

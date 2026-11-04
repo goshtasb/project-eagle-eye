@@ -1,41 +1,42 @@
-// Apartment floor plan: rooms, doors, walls, furniture and seats. Single home for
-// geometry — the simulator, the renderer and the minimap all read it from here.
+// Floor plan of the loaded site: rooms, doors, walls, furniture and seats. The
+// simulator, the renderer and the minimap all read geometry from here; the numbers
+// themselves live in the site file (sites/*.json).
 
-export const APARTMENT = { width: 10, depth: 9, wallHeight: 2.6 };
+import { SITE } from './site.mjs';
 
-export const ROOMS = [
-  { id: 'living', label: 'LIVING ROOM', x0: 0, y0: 0, x1: 6, y1: 5 },
-  { id: 'kitchen', label: 'KITCHEN', x0: 6, y0: 0, x1: 10, y1: 5 },
-  { id: 'bedroom', label: 'BEDROOM', x0: 0, y0: 5, x1: 6, y1: 9 },
-  { id: 'bath', label: 'BATH', x0: 6, y0: 5, x1: 10, y1: 9 },
-];
+export const ROOMS = SITE.rooms;
+export const DOORS = SITE.doors;
+export const FURNITURE = SITE.furniture.map((f) => ({ rcs: 0.3, ...f }));
+export const SEATS = SITE.seats;
 
-// Doors: an opening in an interior wall connecting two rooms.
-export const DOORS = [
-  { a: 'living', b: 'kitchen', axis: 'x', at: 6, from: 1.4, to: 3.0 },
-  { a: 'living', b: 'bedroom', axis: 'y', at: 5, from: 2.0, to: 3.0 },
-  { a: 'kitchen', b: 'bath', axis: 'y', at: 5, from: 7.2, to: 8.1 },
-];
+// Bounding box of all rooms (the floor plan's extent; origin assumed at 0,0).
+export const APARTMENT = {
+  width: Math.max(...ROOMS.map((r) => r.x1)),
+  depth: Math.max(...ROOMS.map((r) => r.y1)),
+  wallHeight: SITE.wallHeight,
+};
 
 export const doorCenter = (d) => (d.axis === 'x' ? [d.at, (d.from + d.to) / 2] : [(d.from + d.to) / 2, d.at]);
 
-// Wall segments [x0,y0,x1,y1] with door gaps cut out (used by the 3-D view & minimap).
+// Wall segments [x0,y0,x1,y1]: every room edge, de-duplicated (shared walls appear
+// once), with door openings cut out. Used by the 3-D view and the minimap.
 export function wallSegments() {
-  const { width: W, depth: D } = APARTMENT;
-  const raw = [
-    [0, 0, W, 0], [W, 0, W, D], [W, D, 0, D], [0, D, 0, 0], // exterior
-    [6, 0, 6, 9],  // interior north-south wall
-    [0, 5, 10, 5], // interior east-west wall
-  ];
+  const seen = new Set(), raw = [];
+  for (const r of ROOMS) {
+    for (const e of [[r.x0, r.y0, r.x1, r.y0], [r.x1, r.y0, r.x1, r.y1], [r.x0, r.y1, r.x1, r.y1], [r.x0, r.y0, r.x0, r.y1]]) {
+      const key = e.join(',');
+      if (!seen.has(key)) { seen.add(key); raw.push(e); }
+    }
+  }
   const out = [];
   for (const [x0, y0, x1, y1] of raw) {
     const vertical = x0 === x1;
-    const lo = vertical ? Math.min(y0, y1) : Math.min(x0, x1);
-    const hi = vertical ? Math.max(y0, y1) : Math.max(x0, x1);
+    const lo = vertical ? y0 : x0, hi = vertical ? y1 : x1;
     const gaps = DOORS.filter((d) => (vertical ? d.axis === 'x' && d.at === x0 : d.axis === 'y' && d.at === y0))
       .sort((p, q) => p.from - q.from);
     let cur = lo;
     for (const g of gaps) {
+      if (g.to <= lo || g.from >= hi) continue;
       if (g.from > cur) out.push(vertical ? [x0, cur, x0, g.from] : [cur, y0, g.from, y0]);
       cur = Math.max(cur, g.to);
     }
@@ -43,28 +44,6 @@ export function wallSegments() {
   }
   return out;
 }
-
-// Furniture boxes: centre [x,y], size [sx,sy,sz]. `rcs` = static radar cross-section
-// used by the CSI simulator (furniture is part of the static multipath).
-export const FURNITURE = [
-  { id: 'sofa', room: 'living', c: [1.6, 3.9], s: [2.4, 0.9, 0.8], rcs: 0.25 },
-  { id: 'tv', room: 'living', c: [1.6, 0.25], s: [1.6, 0.3, 1.1], rcs: 0.35 },
-  { id: 'coffee', room: 'living', c: [1.6, 2.4], s: [1.1, 0.6, 0.4], rcs: 0.1 },
-  { id: 'counter', room: 'kitchen', c: [8.0, 0.35], s: [3.6, 0.6, 0.9], rcs: 0.4 },
-  { id: 'table', room: 'kitchen', c: [8.1, 3.0], s: [1.4, 0.9, 0.75], rcs: 0.2 },
-  { id: 'bed', room: 'bedroom', c: [1.4, 7.5], s: [2.0, 2.4, 0.55], rcs: 0.3 },
-  { id: 'wardrobe', room: 'bedroom', c: [5.4, 8.6], s: [1.0, 0.6, 2.0], rcs: 0.35 },
-  { id: 'tub', room: 'bath', c: [9.1, 7.8], s: [1.6, 1.8, 0.6], rcs: 0.3 },
-];
-
-// Seats: where simulated people sit. `face` = heading (radians) while seated.
-export const SEATS = [
-  { room: 'living', pos: [1.1, 3.75], face: -Math.PI / 2 },
-  { room: 'living', pos: [2.2, 3.75], face: -Math.PI / 2 },
-  { room: 'kitchen', pos: [8.1, 3.75], face: -Math.PI / 2 },
-  { room: 'kitchen', pos: [7.1, 3.0], face: 0 },
-  { room: 'bedroom', pos: [2.75, 7.2], face: 0 },
-];
 
 export const roomAt = (x, y) => ROOMS.find((r) => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1);
 

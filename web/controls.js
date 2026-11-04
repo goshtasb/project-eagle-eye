@@ -31,7 +31,15 @@ export function syncControls(frame) {
   run.classList.toggle('primary', !frame.running);
   document.querySelector('.dock').classList.toggle('no-sim', !frame.simulated);
   const s = frame.settings ?? {};
-  for (const b of $('segPeople').children) b.classList.toggle('on', +b.dataset.v === s.people);
+  // Link sensing reports at most one presence, so the simulator offers 0 or 1 person.
+  const choices = frame.meta?.mode === 'links' ? [0, 1] : [1, 2, 3];
+  const seg = $('segPeople');
+  if (seg.dataset.choices !== choices.join()) {
+    seg.dataset.choices = choices.join();
+    seg.innerHTML = choices.map((v) => `<button data-v="${v}">${v}</button>`).join('');
+  }
+  for (const b of seg.children) b.classList.toggle('on', +b.dataset.v === s.people);
+  $('btnGhost').hidden = frame.meta?.mode === 'links';
   $('btnGhost').classList.toggle('on', !!s.ghost);
   const speed = $('speed');
   if (document.activeElement !== speed && s.speed != null) {

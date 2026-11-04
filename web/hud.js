@@ -17,10 +17,22 @@ export class Hud {
     const pill = $('statusPill'), txt = $('statusText');
     pill.className = 'pill';
     if (!frame) { txt.textContent = 'CONNECTING'; return; }
+    const sim = frame.simulated;
+    $('simBanner').hidden = !sim;
+    if (sim) $('simSite').textContent = frame.site?.name ?? 'a sample layout';
+    const calibrating = frame.running && frame.status === 'calibrating';
+    $('calib').hidden = !calibrating;
+    if (calibrating) {
+      const left = Math.ceil((1 - frame.progress) * (frame.calibrationSec ?? 2));
+      $('calibSub').textContent = sim ? 'The simulated room is kept empty while the background is recorded'
+        : `Please leave the sensed area — ${left} s left`;
+      $('calibBar').style.width = `${Math.round(frame.progress * 100)}%`;
+    }
     if (!frame.running) { pill.classList.add('paused'); txt.textContent = 'PAUSED'; }
-    else if (frame.status === 'calibrating') { pill.classList.add('calib'); txt.textContent = `CALIBRATING ${Math.round(frame.progress * 100)}%`; }
+    else if (calibrating) { pill.classList.add('calib'); txt.textContent = `CALIBRATING ${Math.round(frame.progress * 100)}%`; }
+    else if (sim) { pill.classList.add('sim'); txt.textContent = 'SIMULATING'; }
     else { pill.classList.add('live'); txt.textContent = 'LIVE SENSING'; }
-    $('modeChip').textContent = `${frame.simulated ? 'SIMULATED CSI' : 'HARDWARE CSI'} · ${transportMode}`;
+    $('modeChip').textContent = `${frame.simulated ? 'SYNTHETIC CSI' : 'HARDWARE CSI'} · ${frame.meta.mode === 'links' ? 'LINK' : 'IMAGING'} · ${transportMode}`;
     const m = frame.meta;
     $('subtitle').textContent = `WiFi CSI human sensing · ${m.bandwidthMHz} MHz · ${m.subcarriers} subcarriers · ${m.links} links · ${m.rate} Hz`;
     $('mTracks').textContent = frame.tracks.length;
@@ -37,7 +49,7 @@ export class Hud {
     const empty = host.querySelector('.empty');
     if (empty) empty.hidden = tracks.length > 0;
     if (empty && frame?.status === 'calibrating') empty.textContent = 'Calibrating empty-room background…';
-    else if (empty) empty.textContent = 'Waiting for people to enter the room…';
+    else if (empty) empty.textContent = frame?.meta?.mode === 'links' ? 'Room empty — no presence detected on any link.' : 'Waiting for people to enter the room…';
     const live = new Set();
     for (const t of tracks) {
       live.add(t.id);
@@ -57,19 +69,26 @@ export class Hud {
       <div class="vrow"><div><div class="vlabel">RESPIRATION</div><div class="vnum br"><span></span><small>RPM</small></div></div><canvas class="wave"></canvas></div>
       <div class="progress"><i></i></div>`;
     const q = (s) => el.querySelectorAll(s);
-    return { el, meta: q('.meta')[0], badge: q('.badge')[0], hr: q('.vnum.hr')[0], br: q('.vnum.br')[0],
+    return { el, meta: q('.meta')[0], badge: q('.badge')[0], hr: q('.vnum.hr')[0], br: q('.vnum.br')[0], hrRow: q('.vrow')[0],
       waves: q('canvas.wave'), prog: q('.progress')[0] };
   }
 
   fill(c, t) {
-    const v = t.vitals;
-    c.meta.textContent = `${t.posture} · (${fmt(t.pos[0], 1)}, ${fmt(t.pos[1], 1)}) m · ${fmt(t.speed, 1)} m/s`;
+    const v = t.vitals, link = t.kind === 'presence';
+    c.meta.textContent = link
+      ? `presence · ${t.state === 'MOVING' ? 'moving' : 'still'} · position not measurable`
+      : `${t.posture} · (${fmt(t.pos[0], 1)}, ${fmt(t.pos[1], 1)}) m · ${fmt(t.speed, 1)} m/s`;
     c.badge.className = `badge ${v.state}`; c.badge.textContent = v.state;
     const stale = v.state !== 'LOCKED';
-    c.hr.firstElementChild.textContent = fmt(v.hr); c.br.firstElementChild.textContent = fmt(v.br);
-    c.hr.classList.toggle('stale', stale); c.br.classList.toggle('stale', stale);
-    drawWave(c.waves[0], v.state === 'MOTION' ? [] : t.waves.heart, '#ff3bd4');
+    c.br.firstElementChild.textContent = fmt(v.br); c.br.classList.toggle('stale', stale);
     drawWave(c.waves[1], v.state === 'MOTION' ? [] : t.waves.breath, '#00e5ff');
+    if (link && !c.naSet) {
+      c.naSet = true;
+      c.hrRow.innerHTML = '<div class="na">HEART RATE — not measurable with ESP32-class hardware (a heartbeat moves the chest ~0.3 mm).</div>';
+    } else if (!link) {
+      c.hr.firstElementChild.textContent = fmt(v.hr); c.hr.classList.toggle('stale', stale);
+      drawWave(c.waves[0], v.state === 'MOTION' ? [] : t.waves.heart, '#ff3bd4');
+    }
     c.prog.hidden = v.state === 'LOCKED';
     c.prog.firstElementChild.style.width = `${Math.round((v.state === 'MOTION' ? 0 : v.progress) * 100)}%`;
   }

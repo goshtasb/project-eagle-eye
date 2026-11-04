@@ -14,10 +14,12 @@ import { heatColor, textSprite } from './gfx.js';
 const { width: W, depth: D, wallHeight: WH } = APARTMENT;
 export const v3 = (x, y, z = 0) => new THREE.Vector3(x - W / 2, z, y - D / 2);
 
+// Camera presets, scaled to the size of the loaded floor plan (designed at 10 m).
+const K = Math.max(0.8, Math.max(W, D) / 10);
 const VIEWS = {
-  persp: { pos: [W * 0.05, 7.6, D * 0.9], target: [0, 0.6, 0.4] },
-  iso: { pos: [11, 11, 11], target: [0, 0, 0] },
-  top: { pos: [0, 15.5, 0.01], target: [0, 0, 0] },
+  persp: { pos: [W * 0.05, 7.6 * K, 8.1 * K], target: [0, 0.6 * K, 0.4 * K] },
+  iso: { pos: [11 * K, 11 * K, 11 * K], target: [0, 0, 0] },
+  top: { pos: [0, 15.5 * K, 0.01], target: [0, 0, 0] },
 };
 
 export class World {
@@ -103,9 +105,11 @@ export class World {
       this.scene.add(core, ring, pole, label);
       this.rings.push({ ring, phase: Math.random() * 6 });
     }
-    this.linkMat = new THREE.LineDashedMaterial({ color: 0x00e5ff, dashSize: 0.18, gapSize: 0.32, transparent: true, opacity: 0.22 });
+    this.linkMats = [];
     this.links = LINKS.map((l) => {
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3(...l.tx), v3(...l.rx)]), this.linkMat);
+      const mat = new THREE.LineDashedMaterial({ color: 0x00e5ff, dashSize: 0.18, gapSize: 0.32, transparent: true, opacity: 0.22 });
+      this.linkMats.push(mat);
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3(...l.tx), v3(...l.rx)]), mat);
       line.computeLineDistances();
       this.scene.add(line);
       return line;
@@ -139,6 +143,16 @@ export class World {
     this.heatTex.needsUpdate = true;
   }
 
+  // Link mode: each link glows by how disturbed it is (evidence 1 = detection threshold).
+  updateLinks(links) {
+    const cold = new THREE.Color(0x00e5ff), hot = new THREE.Color(0xff3bd4);
+    this.linkMats.forEach((m, i) => {
+      const e = Math.min(1, (links?.[i]?.evidence ?? 0) / 2);
+      m.color.copy(cold).lerp(hot, e);
+      m.opacity = 0.22 + 0.7 * e;
+    });
+  }
+
   setView(name, instant = false) {
     const v = VIEWS[name];
     this.viewAnim = { from: this.camera.position.clone(), to: new THREE.Vector3(...v.pos),
@@ -163,7 +177,7 @@ export class World {
       const e = 1 - (1 - a.k) ** 3;
       this.camera.position.lerpVectors(a.from, a.to, e); this.controls.target.lerpVectors(a.fromT, a.toT, e);
     }
-    this.linkMat.dashOffset = -this.t * 0.6;
+    for (const m of this.linkMats) m.dashOffset = -this.t * 0.6;
     for (const r of this.rings) {
       const s = 1 + ((this.t * 0.8 + r.phase) % 1) * 2.5;
       r.ring.scale.setScalar(s); r.ring.material.opacity = 0.9 * (1 - (s - 1) / 2.5);

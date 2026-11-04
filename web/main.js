@@ -35,7 +35,8 @@ try {
     if (dirty && latest) {
       dirty = false;
       const f = latest;
-      people.update(f.tracks.map((t) => ({ id: t.id, keypoints: t.keypoints, label: label(t) })));
+      people.update(f.tracks.filter((t) => t.keypoints).map((t) => ({ id: t.id, keypoints: t.keypoints, label: label(t) })));
+      world.updateLinks(f.links);
       truthLayer.update(view.truth ? (f.truth ?? []).map((t) => ({ id: `gt-${t.id}`, keypoints: t.keypoints })) : [], { ghostTruth: true });
       world.showHeat = view.heat;
       world.updateHeat(view.heat ? f.heat : null);

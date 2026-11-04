@@ -13,7 +13,7 @@ export class VirtualPerson {
   constructor(id, rand, takenSeats) {
     this.id = id; this.rand = rand; this.takenSeats = takenSeats;
     this.height = 1.62 + rand() * 0.25;
-    this.pos = randomSpot(rand() < 0.6 ? 'living' : 'kitchen', rand);
+    this.pos = randomSpot(ROOMS[Math.floor(rand() * ROOMS.length)].id, rand);
     this.heading = rand() * TAU;
     this.posture = 'standing';
     this.gaitPhase = 0; this.speed = 0;

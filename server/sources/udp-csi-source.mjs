@@ -1,27 +1,26 @@
 // Real-hardware CSI source: receives CSI over UDP and emits pipeline packets.
 //
-// This is a reference adapter and has NOT been run against physical hardware in this
-// repo. It accepts two datagram formats, one CSI report per datagram:
+// Normally fed by tools/serial_bridge.py (started for you by `npm run live`), which
+// reads ESP32 boards running Espressif's esp-csi `csi_recv_router` firmware. Accepts one
+// CSI report per datagram, in either format:
 //
-//  1. JSON:  {"link":"AP-N1","csi":[re0,im0,re1,im1,...]}
-//     (easy to produce from a Python bridge for Intel AX200/AX210 via FeitCSI or PicoScenes,
-//      or from Nexmon on a Raspberry Pi)
-//  2. ESP32-CSI-Tool style CSV line:  CSI_DATA,<mac>,<rssi>,...,"[imag real imag real ...]"
-//     with the transmitter→receiver pair supplied as  link=<ID>;  prefix, e.g.
-//        link=AP-N1;CSI_DATA,...,"[3 -4 5 2 ...]"
-//     (ESP32 reports each subcarrier as int8 imaginary, real.)
+//  1. ESP32 line, tagged with its link id by the bridge:
+//        link=ROUTER-R1;CSI_DATA,<seq>,<mac>,<rssi>,...,"[imag,real,imag,real,...]"
+//     (esp-csi separates values with commas; older ESP32-CSI-Tool builds use spaces —
+//      both are accepted. ESP32 stores each subcarrier as imaginary, then real.)
+//  2. JSON from any other tool:  {"link":"ROUTER-R1","csi":[re0,im0,re1,im1,...]}
 //
-// Link IDs must match config.LINKS (and NODES positions must match your installation).
-// Reports are buffered per link; every 1/packetRate seconds the latest report of every
-// link is emitted as one packet. If the hardware reports a different number of
-// subcarriers than RADIO.nSub they are linearly resampled — but RADIO.fc / bandwidth
-// must still be set to the real channel for ranging to be correct.
+// Link ids must match the site file (transmitter id + "-" + receiver id). Every
+// 1/packetRate s the latest report of every link is emitted as one packet, once all
+// links have reported. A board reporting MORE values than radio.nSub (esp-csi appends
+// HT-LTF after the 64-subcarrier LLTF block) is truncated to the first nSub; fewer are
+// linearly resampled.
 
 import dgram from 'node:dgram';
 import { LINKS, RADIO } from '../../core/config.mjs';
 
 function resample(arr, n) {
-  if (arr.length === n) return Float32Array.from(arr);
+  if (arr.length >= n) return Float32Array.from(arr.slice(0, n));
   return Float32Array.from({ length: n }, (_, i) => {
     const x = (i * (arr.length - 1)) / (n - 1), i0 = Math.floor(x), f = x - i0;
     return arr[i0] * (1 - f) + (arr[Math.min(i0 + 1, arr.length - 1)] ?? 0) * f;
@@ -35,9 +34,9 @@ export function parseDatagram(text) {
     for (let i = 0; i + 1 < j.csi.length; i += 2) { re.push(j.csi[i]); im.push(j.csi[i + 1]); }
     return { link: j.link, re, im };
   }
-  const m = s.match(/^link=([^;]+);.*\[([-\d\s]+)\]/);
+  const m = s.match(/^link=([^;]+);.*\[([-\d\s,]+)\]/);
   if (!m) return null;
-  const v = m[2].trim().split(/\s+/).map(Number), re = [], im = [];
+  const v = m[2].trim().split(/[\s,]+/).filter(Boolean).map(Number), re = [], im = [];
   for (let i = 0; i + 1 < v.length; i += 2) { im.push(v[i]); re.push(v[i + 1]); }
   return { link: m[1], re, im };
 }

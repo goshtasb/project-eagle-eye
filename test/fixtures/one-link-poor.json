@@ -1,0 +1,67 @@
+{
+  "name": "Fixture: single badly placed receiver",
+  "description": "One router in the living room plus three ESP32 receivers on USB cables. Replace every number with measurements of YOUR rooms (metres from the room's south-west corner).",
+  "sensing": "links",
+  "links": "star",
+  "radio": {
+    "fc": 2437000000.0,
+    "bandwidth": 20000000.0,
+    "nSub": 64,
+    "packetRate": 50,
+    "simNoiseStd": 0.003
+  },
+  "wallHeight": 2.5,
+  "rooms": [
+    {
+      "id": "living",
+      "label": "LIVING ROOM",
+      "x0": 0,
+      "y0": 0,
+      "x1": 5,
+      "y1": 4
+    }
+  ],
+  "doors": [],
+  "furniture": [
+    {
+      "id": "sofa",
+      "c": [
+        2.5,
+        3.5
+      ],
+      "s": [
+        2.2,
+        0.9,
+        0.8
+      ]
+    }
+  ],
+  "seats": [
+    {
+      "pos": [
+        2.0,
+        3.35
+      ],
+      "faceDeg": -90
+    }
+  ],
+  "transmitter": {
+    "id": "ROUTER",
+    "pos": [
+      0.3,
+      0.3,
+      1.0
+    ]
+  },
+  "receivers": [
+    {
+      "id": "R2",
+      "pos": [
+        4.7,
+        3.7,
+        1.0
+      ],
+      "port": "/dev/cu.usbserial-0002"
+    }
+  ]
+}

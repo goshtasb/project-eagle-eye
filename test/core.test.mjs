@@ -39,7 +39,12 @@ test('parseDatagram reads the JSON format', () => {
   assert.deepEqual(r, { link: 'AP-N1', re: [1, 3], im: [2, 4] });
 });
 
-test('parseDatagram reads ESP32-CSI-Tool lines (imag, real order)', () => {
+test('parseDatagram reads esp-csi lines (comma-separated, imag then real)', () => {
+  const line = 'link=ROUTER-R1;CSI_DATA,1,aa:bb:cc:dd:ee:ff,-40,11,1,7,0,1,0,0,0,0,0,-95,0,6,0,123456,0,52,0,8,0,"[3,-4,5,2]"';
+  assert.deepEqual(parseDatagram(line), { link: 'ROUTER-R1', re: [-4, 2], im: [3, 5] });
+});
+
+test('parseDatagram reads space-separated ESP32-CSI-Tool lines', () => {
   const r = parseDatagram('link=AP-N2;CSI_DATA,STA,aa:bb,-40,11,"[3 -4 5 2]"');
   assert.deepEqual(r, { link: 'AP-N2', re: [-4, 2], im: [3, 5] });
 });

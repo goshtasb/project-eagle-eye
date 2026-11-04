@@ -17,6 +17,15 @@
 </head>
 <body>
   <div id="stage"></div>
+  <div id="simBanner" class="sim-banner" hidden>
+    <b>SIMULATION</b> — synthetic people in <span id="simSite">a sample layout</span>. Nothing is being sensed.
+    <a href="https://github.com/goshtasb/project-eagle-eye#use-it-in-your-home" target="_blank" rel="noopener">Use real hardware →</a>
+  </div>
+  <div id="calib" class="calib" hidden>
+    <div class="calib-title">CALIBRATING EMPTY ROOM</div>
+    <div class="calib-sub" id="calibSub">Please leave the sensed area</div>
+    <div class="calib-bar"><i id="calibBar"></i></div>
+  </div>
 
   <header class="topbar">
     <div class="brand">
@@ -44,7 +53,7 @@
 
   <aside class="col left">
     <section class="panel">
-      <h2>Floor map <small>top-down · back-projection</small></h2>
+      <h2>Floor map <small>top-down view</small></h2>
       <canvas id="minimap"></canvas>
     </section>
     <section class="panel">
@@ -55,7 +64,7 @@
 
   <aside class="col right">
     <section class="panel vitals">
-      <h2>Vital signs <small>phase-based · per track</small></h2>
+      <h2>Vital signs <small>per detected person</small></h2>
       <div id="vitalCards"><div class="empty">Waiting for people to enter the room…</div></div>
     </section>
   </aside>

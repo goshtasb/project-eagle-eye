@@ -1,144 +1,150 @@
 # Project Eagle Eye
 
-**Real-time WiFi CSI human sensing — people as 3-D skeletons on a floor plan, with
-breathing and heart rate — that runs out of the box with no hardware.**
+**Sense people through Wi-Fi.** Eagle Eye turns Wi-Fi Channel State Information (CSI)
+into a live dashboard: is someone in the room, are they moving, and how fast are they
+breathing. It works with a normal router plus cheap ESP32 boards.
 
-![Project Eagle Eye dashboard](docs/screenshot.png)
+It has two clearly separated modes:
 
-Eagle Eye simulates Wi-Fi Channel State Information (CSI) for an apartment with 1–3
-virtual occupants. It then runs a real signal-processing pipeline on that CSI to find,
-track and "see" them: position, a 17-keypoint COCO skeleton, respiration and heart
-rate. The packet source is a single swappable module, so the simulator can later be
-replaced by real CSI from ESP32 boards or an Intel/Atheros NIC.
+| | **Demo** (`npm start`) | **Your home** (`npm run live`) |
+|---|---|---|
+| Data | **Synthetic.** Virtual people in a sample apartment. Nothing is sensed. | **Real** CSI from your router, measured by ESP32 boards on USB |
+| Hardware | none | your router + 1–3 ESP32 boards + a computer (Mac, Linux, Windows) |
+| Shows | 3-D skeletons, positions, heart and breathing rate of the virtual people | presence, moving or still, **breathing rate**, link activity on **your** floor plan |
+| Not shown | n/a | position on the map, skeleton, heart rate (see [limits](#what-real-hardware-can-and-cannot-do)) |
 
-> **Prototype, not a medical or security device.** All numbers below come from the
-> simulator. Nothing here has been validated on real radios or real people.
+The dashboard always says which mode it is in. A demo run carries a permanent
+**SIMULATION** banner and never says "live".
 
-## Quick start
+![Demo mode (simulated)](docs/screenshot-demo.png)
+
+## Quick start (demo, no hardware)
 
 ```bash
-npm start          # or: node server/server.mjs
+git clone https://github.com/goshtasb/project-eagle-eye.git
+cd project-eagle-eye
+npm start            # needs Node.js ≥ 20; nothing to install
 # open http://localhost:8080
 ```
 
-You need Node ≥ 20. There's nothing to install: the server has no dependencies, and
-three.js loads from a CDN. Options: `--people=1..3`, `--ghost=true`, `--port=8080`.
+## Use it in your home
 
-**No server?** Serve the folder statically (e.g. GitHub Pages, `python3 -m http.server`)
-and open `/web/`. The page sees there's no WebSocket and runs the *same* pipeline
-in the browser.
+You need:
 
-Run the tests with `npm test`.
+- your Wi-Fi router (it's the transmitter; nothing is changed on it);
+- **1–3 ESP32 boards** (≈ $5–10 each), on USB cables to your computer;
+- your computer, which runs Eagle Eye and the dashboard. **Mac, Linux and Windows
+  all work**, because the ESP32 does the Wi-Fi capture and your computer's own Wi-Fi
+  card is not used.
 
-## What you're looking at
+Steps (the full guide with every command is in **[docs/HARDWARE.md](docs/HARDWARE.md)**):
 
-| Panel | Content |
+1. **Flash each ESP32** with Espressif's official `esp-csi` → `csi_recv_router`
+   firmware, entering your Wi-Fi name and password. Each board then pings your router
+   100×/s and reports CSI over USB.
+2. **Describe your home:** `cp sites/example-home.json sites/my-home.json` and edit
+   the rooms, the router position, each receiver's position and its USB port.
+   Check it with `npm run check-site -- sites/my-home.json`.
+3. **Preview** your layout in simulation: `npm run preview -- --site=sites/my-home.json`.
+4. **Go live:** `pip3 install pyserial`, then `npm run live -- --site=sites/my-home.json`.
+   Leave the room for the first 10 seconds (empty-room calibration), then come back.
+
+![Preview of the example home (simulated) — the same view you get live](docs/screenshot-preview.png)
+*Above: `npm run preview` of `sites/example-home.json`. Disturbed router→receiver links glow; the
+card shows presence and breathing. Live mode looks the same, without the SIMULATION banner.*
+
+**Placement matters more than anything else.** Put each receiver so that the spot you
+care about (sofa, bed, desk) lies **between the router and that receiver**. In testing, a
+well-placed single receiver detected walking and breathing accurately. A receiver
+whose line ran ~1.4 m away from the person never registered walking, and mostly reported
+breathing as `ACQUIRING`.
+
+## What real hardware can and cannot do
+
+| | With ESP32 receivers |
 |---|---|
-| 3-D view | Apartment (living room, kitchen, bedroom, bath), 7 radio nodes, 21 CSI links, the back-projected reflection-energy heat map, and each tracked person as a glowing skeleton in a translucent body hull with a trail and a ♥/≋ label. Orbit with the mouse; **3D / ISO / TOP** presets. |
-| Floor map | Top-down view: heat map, tracks with heading and trail, raw detections, optional ground truth. |
-| Raw CSI | Waterfall of subcarrier amplitude over time for one link. |
-| Vital signs | Per track: heart rate and respiration with live band-passed waveforms. `LOCKED` = clear spectral peaks; `ACQUIRING` = filling the window or peak too weak; `MOTION` = walking, so vitals are suspended. |
-| Controls | Start/stop, reset (recalibrates the empty room), people 1–3, movement speed, **Extra figure**, ground-truth overlay, heat toggle. |
+| Someone present / room empty | ✅ |
+| Moving vs still | ✅ when the person is near a router→receiver line |
+| Breathing rate | ✅ while still, near a line. Shown only when two consecutive estimates agree; otherwise `ACQUIRING`. |
+| Heart rate | ❌ A heartbeat moves the chest ~0.3 mm, below what ESP32 data resolves |
+| Position on the map | ❌ With one router every link starts at the router, so links never cross and a position can't be pinned down. The map instead lights up the links being disturbed. |
+| Several people | ❌ Reported as one presence |
+| Skeleton / pose | ❌ Research systems need multi-antenna hardware plus a neural network trained with cameras |
 
-**Extra figure (ghost mode)** adds a non-human reflector that appears *after*
-calibration, like a curtain stirred by a fan. Its slow periodic flutter makes the
-pipeline report a still "person" with plausible vitals. Turn on **Truth** to see it
-marked as `GHOST`. This is a classic false positive in real CSI sensing.
+**Status:** the ESP32 path (firmware output format, serial bridge, UDP parser and link
+pipeline) is built to Espressif's documented `esp-csi` output and tested end to end
+with ESP32-formatted data. It **has not yet been run against physical boards** by this
+project. If you try it, please open an issue with what you see.
 
 ## How it works
 
 ```
-CSI source ──► sanitise ──► background subtract ──► range profiles ──► back-projection + CLEAN
- (sim / UDP)    (CFO/STO)     (empty-room model)      (per link)          (multi-target detection)
-                                                                               │
-          frame ◄── pose (17 keypoints) ◄── vitals (phase → FFT) ◄── Kalman tracker
+ESP32 (USB) ─► tools/serial_bridge.py ─UDP─► server ─► pipeline ─► WebSocket ─► dashboard
+simulator  ───────────────────────────────►    │
+                              site file ───────┘  (rooms, router, receivers, radio)
 ```
 
-1. **Synthetic CSI** (`core/sim/csi-synth.mjs`). For each link and subcarrier,
-   `H_k = Σ_paths a·exp(−j2πf_k·d/c) + noise`. Static paths come from line of sight,
-   wall/floor/ceiling images and furniture. Dynamic paths are single-bounce echoes off
-   seven body scatterers per person (chest, hips, head, wrists, knees). The chest
-   moves about 4.5 mm with breathing and about 0.35 mm with each heartbeat. A random
-   common phase (CFO) and phase slope (STO) are applied to every packet, as on
-   real chips. Radio: 6.1 GHz, 320 MHz (Wi-Fi 7), 128 subcarriers, 20 packets/s.
-2. **Sanitisation** (`core/sensing/sanitize.mjs`) aligns each packet to the
-   background, removing CFO/STO without phase unwrapping. It then subtracts the
-   empty-room channel averaged during the first 2 s.
-3. **Localisation** (`core/sensing/imager.mjs`) turns each link into a range profile
-   (Hann-windowed transform over subcarriers). It back-projects onto a 0.2 m grid,
-   because a reflector lies on an ellipse with the two nodes as foci, and fuses the
-   links with a geometric mean, so a real target must appear on every link. It then
-   peels off targets one at a time with **CLEAN**.
-4. **Tracking** (`core/sensing/tracker.mjs`) uses a constant-velocity Kalman filter
-   per person, greedy association, a tentative → confirmed lifecycle and duplicate
-   merging.
-5. **Vital signs** (`core/sensing/vitals.mjs`). For a still person, it reads the
-   complex echo at their position on every link, after CLEAN-removing everyone
-   else. It projects that onto its principal axis and sums the per-link power
-   spectra over 16 s. Breathing is the peak in 0.1–0.6 Hz. Heart rate is the peak
-   in 0.8–2.2 Hz, skipping breathing harmonics.
-6. **Pose** (`core/sensing/pose.mjs`). *This part is a stand-in.* Research systems
-   regress keypoints with a neural network trained on CSI plus camera labels. Here a
-   parametric body model (`core/body.mjs`) is driven by what the pipeline did
-   estimate: position, heading, gait phase from speed, and chest motion from the
-   breathing waveform. Posture (sitting) uses a floor-plan seat prior, because this
-   node geometry cannot resolve height: 0.4 m of height changes path lengths by
-   about 5 cm against about 0.94 m of range resolution.
+- **Link sensing** (`core/sensing/links.mjs`, used for real hardware). This is the
+  ESP32 path. Each router→receiver link is scored separately against the empty room
+  recorded at start-up:
+  - a *motion* score, from how much the subcarrier amplitudes fluctuate over the last second;
+  - a *presence* score, from how far the average amplitude profile has moved from the empty room.
 
-## Measured accuracy (simulator, against hidden ground truth)
+  Breathing (`core/sensing/link-breathing.mjs`) comes from the shared oscillation of
+  all usable subcarriers over 30 s. It's only computed on links that currently see the
+  person, and it's rejected when slow drift dominates.
+- **Imaging** (`core/sensing/imager.mjs`, demo only). This needs ≥160 MHz bandwidth
+  and many crossing links, which consumer hardware does not provide. It uses range
+  profiles, back-projection and CLEAN for multi-person localisation, a Kalman tracker,
+  and phase-based breathing and heart rate. Skeletons in the demo come from a body
+  model driven by the estimated motion, not from a trained network.
+- **Simulator** (`core/sim/`). It models multipath (walls, floor, ceiling, furniture),
+  echoes off seven body parts per person, line-of-sight blocking by bodies, chest
+  motion from breathing (~4.5 mm) and heartbeat (~0.35 mm), noise, and radio clock
+  offsets.
 
-| Scenario | Localisation (median) | Breathing error (median / p90) | Heart-rate error (median / p90) |
-|---|---|---|---|
-| 1 person | 0.18 m | 0.2–0.3 / 0.3–0.6 RPM | 1.3–3.0 / 2.6–3.6 BPM |
-| 2 people | ~0.4 m | 0.2–0.3 / 0.5–1.5 RPM | 1.5 / 6.5–13.5 BPM |
-| 3 people | ~0.4 m | 0.3 / 5.6 RPM | 2.8 / 15.4 BPM |
+### Tested accuracy (simulation, against hidden ground truth)
 
-Vitals are scored only while `LOCKED`. Known limits: people standing within about 1 m
-of each other merge into one detection, and multi-person heart rate has heavy tails.
-The single-person rows are enforced by `test/pipeline.test.mjs`.
+| Setup | Result |
+|---|---|
+| Link mode, router + 3 receivers (`sites/example-home.json`) | Empty room: 0 false alarms. Presence: ≥99% of frames. Breathing: median error 0.1 RPM, worst 10% under 0.4 RPM |
+| Link mode, 1 well-placed receiver | Breathing: median error 0.1 RPM |
+| Link mode, 1 badly placed receiver | Never shows a breathing value more than 2 RPM off (mostly `ACQUIRING`) |
+| Demo imaging, 1 person | Position median error < 0.4 m; breathing within ~0.3 RPM; heart rate within ~3–4 BPM |
 
-## Switching to real hardware
+These are simulation results; real rooms will be noisier. `npm test` re-checks each row
+against a threshold with some margin (e.g. breathing median < 1 RPM), so a regression fails CI.
 
-Everything downstream of the packet source is unchanged. A source only has to emit:
+## Commands
 
-```js
-{ t: seconds, links: [{ id: 'AP-N1', re: Float32Array(nSub), im: Float32Array(nSub) }, ...] }
-```
-
-with links in the order of `LINKS` in `core/config.mjs`.
-
-1. **Describe your installation** in `core/config.mjs`: `NODES` (ids and positions in
-   metres) and `RADIO` (`fc`, `bandwidth`, `nSub`, `packetRate`). These must match the
-   real channel, or ranging will be wrong. Update `core/floorplan.mjs` for your rooms.
-2. **Stream CSI over UDP** to `npm run start:udp` (port 5566). The reference adapter
-   `server/sources/udp-csi-source.mjs` accepts JSON
-   (`{"link":"AP-N1","csi":[re0,im0,...]}`) or ESP32-CSI-Tool lines prefixed with
-   `link=AP-N1;`. It resamples to `nSub` and emits one packet per tick once every link
-   has reported.
-3. **Keep the room empty for the first 2 s.** That's the background calibration.
-   **Reset** recalibrates.
-
-Realistic expectations: ESP32 boards give 20/40 MHz (about 7.5 / 3.75 m range
-resolution), so expect room-level presence and breathing rather than sub-metre
-multi-person tracking. Wider bandwidth (Intel AX210 at 160 MHz, Wi-Fi 7 at 320 MHz)
-and more links improve this. Heart rate from commodity Wi-Fi needs a still subject
-and a strong line of sight. The UDP adapter has **not** been tested against physical
-hardware.
+| Command | What it does |
+|---|---|
+| `npm start` | Demo: simulated people in `sites/demo.json` |
+| `npm run demo` | Demo plus a simulated false-positive "ghost" reflector |
+| `npm run preview -- --site=FILE` | Simulate your own layout (fake people, labelled SIMULATION) |
+| `npm run live -- --site=FILE` | Real ESP32 receivers over USB (starts the serial bridge) |
+| `npm run live:udp -- --site=FILE` | Real CSI from any tool that sends UDP (see `server/sources/udp-csi-source.mjs`) |
+| `npm run check-site -- FILE` | Validate a site file and print what you will get |
+| `npm test` | All tests (Node + Python) |
 
 ## Project layout
 
 ```
-core/               shared by server and browser (pure ES modules, no deps)
-  config.mjs        every tunable: radio, nodes, DSP, tracker, vitals
-  floorplan.mjs     rooms, doors, walls, furniture, seats, navigation
-  body.mjs          kinematic body model → COCO-17 keypoints
-  sim/              virtual people + synthetic CSI generator
-  sensing/          sanitise, imager, tracker, vitals, pose
-  pipeline.mjs      packet → frame;  runtime.mjs  source + pipeline + controls
-server/             zero-dependency HTTP + WebSocket server, UDP hardware source
-web/                Three.js UI (world, people, minimap, HUD, controls)
-test/               node:test suites (DSP, sanitiser, parser, end-to-end, server)
+sites/      demo.json (sample apartment), example-home.json (template for yours)
+core/       site loader, config, floor plan, simulator, both sensing pipelines (browser + Node)
+server/     zero-dependency HTTP + WebSocket server, UDP CSI source
+tools/      serial_bridge.py (ESP32 USB → UDP), check-site.mjs
+web/        Three.js dashboard
+test/       node:test suites + fixtures;  tools/test_serial_bridge.py
+docs/       HARDWARE.md (setup guide), screenshots
 ```
+
+## Roadmap
+
+- Validate on physical ESP32 boards (help wanted).
+- Position on the map: needs **crossing links**, i.e. a second transmitter (for example
+  an ESP32 running `csi_send`) plus validation on real data.
+- Wireless receivers (ESP32 streaming CSI over Wi-Fi instead of USB).
 
 ## License
 

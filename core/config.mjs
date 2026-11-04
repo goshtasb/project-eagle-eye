@@ -1,42 +1,33 @@
-// Single home for every tunable in the prototype: radio, node layout, DSP and tracker
-// parameters. Both the Node server and the browser import this file, so there is never
-// a second copy of a number to drift.
+// Single home for every tunable: radio, node layout, DSP, tracker and vitals parameters.
+// Radio settings and node positions come from the loaded site file (core/site.mjs);
+// the algorithm parameters below are site-independent.
+
+import { SITE } from './site.mjs';
 
 export const C = 299_792_458; // speed of light, m/s
 
-// ── Radio front-end ──────────────────────────────────────────────────────────────
-// Modelled on a Wi-Fi 7 (802.11be) 320 MHz channel in the 6 GHz band. Wide bandwidth
-// gives ~0.94 m range resolution (c / B), which is what makes multi-person
-// localisation possible. We keep 128 evenly spaced subcarriers (2.5 MHz spacing →
-// 120 m unambiguous range), similar to what CSI tools export after decimation.
+// ── Radio front-end (from the site file) ─────────────────────────────────────────
+// fc / bandwidth / nSub describe the channel the CSI was measured on; packetRate is
+// how many CSI reports per second per link the pipeline consumes. simNoiseStd is only
+// used by the simulator.
 export const RADIO = {
-  fc: 6.1e9,          // centre frequency, Hz
-  bandwidth: 320e6,   // Hz
-  nSub: 128,          // subcarriers reported per packet
-  packetRate: 20,     // CSI packets per second per link
-  noiseStd: 0.0012,   // complex AWGN std per subcarrier (linear amplitude units)
+  fc: SITE.radio.fc, bandwidth: SITE.radio.bandwidth, nSub: SITE.radio.nSub,
+  packetRate: SITE.radio.packetRate, noiseStd: SITE.radio.simNoiseStd,
 };
 
 export const subcarrierFreqs = () =>
   Float64Array.from({ length: RADIO.nSub }, (_, k) =>
     RADIO.fc - RADIO.bandwidth / 2 + (k + 0.5) * (RADIO.bandwidth / RADIO.nSub));
 
-// ── Radio nodes (one AP + six ESP32-class receivers; every pair is a link) ──
-// Positions in metres: x east, y north, z up. Mixed heights give vertical diversity,
-// which is what lets us estimate reflection height (standing vs sitting).
-export const NODES = [
-  { id: 'AP', pos: [0.3, 0.3, 2.2] },
-  { id: 'N1', pos: [9.7, 0.3, 0.6] },
-  { id: 'N2', pos: [9.7, 8.7, 2.2] },
-  { id: 'N3', pos: [0.3, 8.7, 0.6] },
-  { id: 'N4', pos: [6.0, 4.6, 1.4] },
-  { id: 'N5', pos: [3.0, 5.1, 1.0] },
-  { id: 'N6', pos: [5.0, 0.2, 1.8] },
-];
+// ── Radio nodes and links (from the site file) ───────────────────────────────────
+// Positions in metres: x east, y north, z up, from the floor plan's origin corner.
+// "star": the router transmits and every receiver measures its own link (ESP32 setup).
+// "mesh": every pair of radios is a link (the simulated demo).
+export const NODES = [SITE.transmitter, ...SITE.receivers].map((n) => ({ id: n.id, pos: n.pos }));
 
-// Every unordered node pair is a link (mesh of ESP32s all sniffing each other).
-export const LINKS = NODES.flatMap((a, i) =>
-  NODES.slice(i + 1).map((b) => ({ id: `${a.id}-${b.id}`, tx: a.pos, rx: b.pos })));
+export const LINKS = SITE.links === 'mesh'
+  ? NODES.flatMap((a, i) => NODES.slice(i + 1).map((b) => ({ id: `${a.id}-${b.id}`, tx: a.pos, rx: b.pos })))
+  : SITE.receivers.map((r) => ({ id: `${SITE.transmitter.id}-${r.id}`, tx: SITE.transmitter.pos, rx: r.pos }));
 
 // ── Sensing / DSP ────────────────────────────────────────────────────────────────
 export const SENSING = {
@@ -80,3 +71,24 @@ export const VITALS = {
   minPeakSnr: 4,          // spectral peak / median-of-band to call it LOCKED
   waveformPoints: 160,
 };
+
+// ── Link sensing (ESP32 / narrowband hardware, "sensing": "links") ───────────────
+export const LINKSENSE = {
+  calibrationSec: 10,     // empty-room recording at start-up / after Reset
+  motionWindowSec: 1,     // sliding window for the motion statistic
+  motionThreshold: 6,     // motion score (σ above empty-room) that counts as movement
+  presenceThreshold: 6,   // static-change score (σ above empty-room) that counts as presence
+  confirmSec: 0.5,        // evidence must last this long before presence is declared
+  holdSec: 3,             // presence is held this long after the last evidence
+  breathWindowSec: 30,    // breathing analysis window
+  breathMinSec: 15,
+  breathRate: 10,         // Hz, breathing buffer is decimated to this rate
+  driftFloorHz: 0.03,     // spectrum checked down to here: a stronger peak below the band = drift
+  agreeRpm: 1.5,          // consecutive breathing estimates must agree within this to LOCK
+};
+
+// How many packets the empty-room calibration takes for the loaded site's pipeline.
+// The simulator keeps its virtual room empty for exactly this long.
+export const CALIBRATION_PACKETS = SITE.sensing === 'links'
+  ? Math.round(LINKSENSE.calibrationSec * RADIO.packetRate)
+  : SENSING.calibrationPackets;

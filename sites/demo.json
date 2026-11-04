@@ -1,0 +1,46 @@
+{
+  "name": "Demo apartment (simulated)",
+  "description": "A made-up 4-room apartment with a hypothetical Wi-Fi 7 mesh of 7 radios. Exists only to demo the imaging pipeline; it is not anyone's home.",
+  "sensing": "imaging",
+  "links": "mesh",
+  "radio": { "fc": 6.1e9, "bandwidth": 320e6, "nSub": 128, "packetRate": 20, "simNoiseStd": 0.0012 },
+  "wallHeight": 2.6,
+  "rooms": [
+    { "id": "living", "label": "LIVING ROOM", "x0": 0, "y0": 0, "x1": 6, "y1": 5 },
+    { "id": "kitchen", "label": "KITCHEN", "x0": 6, "y0": 0, "x1": 10, "y1": 5 },
+    { "id": "bedroom", "label": "BEDROOM", "x0": 0, "y0": 5, "x1": 6, "y1": 9 },
+    { "id": "bath", "label": "BATH", "x0": 6, "y0": 5, "x1": 10, "y1": 9 }
+  ],
+  "doors": [
+    { "a": "living", "b": "kitchen", "axis": "x", "at": 6, "from": 1.4, "to": 3.0 },
+    { "a": "living", "b": "bedroom", "axis": "y", "at": 5, "from": 2.0, "to": 3.0 },
+    { "a": "kitchen", "b": "bath", "axis": "y", "at": 5, "from": 7.2, "to": 8.1 }
+  ],
+  "furniture": [
+    { "id": "sofa", "c": [1.6, 3.9], "s": [2.4, 0.9, 0.8] },
+    { "id": "tv", "c": [1.6, 0.25], "s": [1.6, 0.3, 1.1] },
+    { "id": "coffee", "c": [1.6, 2.4], "s": [1.1, 0.6, 0.4] },
+    { "id": "counter", "c": [8.0, 0.35], "s": [3.6, 0.6, 0.9] },
+    { "id": "table", "c": [8.1, 3.0], "s": [1.4, 0.9, 0.75] },
+    { "id": "bed", "c": [1.4, 7.5], "s": [2.0, 2.4, 0.55] },
+    { "id": "wardrobe", "c": [5.4, 8.6], "s": [1.0, 0.6, 2.0] },
+    { "id": "tub", "c": [9.1, 7.8], "s": [1.6, 1.8, 0.6] }
+  ],
+  "seats": [
+    { "pos": [1.1, 3.75], "faceDeg": -90 },
+    { "pos": [2.2, 3.75], "faceDeg": -90 },
+    { "pos": [8.1, 3.75], "faceDeg": -90 },
+    { "pos": [7.1, 3.0], "faceDeg": 0 },
+    { "pos": [2.75, 7.2], "faceDeg": 0 }
+  ],
+  "ghost": { "pos": [4.3, 6.4] },
+  "transmitter": { "id": "AP", "pos": [0.3, 0.3, 2.2] },
+  "receivers": [
+    { "id": "N1", "pos": [9.7, 0.3, 0.6] },
+    { "id": "N2", "pos": [9.7, 8.7, 2.2] },
+    { "id": "N3", "pos": [0.3, 8.7, 0.6] },
+    { "id": "N4", "pos": [6.0, 4.6, 1.4] },
+    { "id": "N5", "pos": [3.0, 5.1, 1.0] },
+    { "id": "N6", "pos": [5.0, 0.2, 1.8] }
+  ]
+}
